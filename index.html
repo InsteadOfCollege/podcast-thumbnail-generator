@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IOC Podcast — Thumbnail Generator</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #1a1a2e; color: #e0e0e0; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center; padding: 30px 20px;
+  }
+  h1 { font-family: 'Bebas Neue', sans-serif; font-size: 32px; letter-spacing: 3px; color: #e8c84a; margin-bottom: 4px; }
+  .subtitle { font-size: 14px; color: #888; margin-bottom: 28px; }
+  .app { display: flex; gap: 32px; flex-wrap: wrap; justify-content: center; }
+
+  /* Controls */
+  .controls {
+    background: #16213e; border-radius: 12px; padding: 24px; width: 360px;
+    border: 1px solid #2a2a4a; max-height: 85vh; overflow-y: auto;
+  }
+  .controls h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 2px; color: #e8c84a; margin-bottom: 16px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; color: #999; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px; }
+  .field input[type="text"], .field select {
+    width: 100%; padding: 10px 12px; border: 1px solid #2a2a4a; border-radius: 6px;
+    background: #0f1a33; color: #fff; font-size: 15px; outline: none; transition: border-color .2s;
+  }
+  .field input:focus { border-color: #e8c84a; }
+  .field input::placeholder { color: #444; }
+  .field-row { display: flex; gap: 10px; }
+  .field-row .field { flex: 1; }
+  .separator { border: none; border-top: 1px solid #2a2a4a; margin: 18px 0; }
+
+  .photo-upload { position: relative; margin-bottom: 8px; }
+  .photo-upload input[type="file"] { display: none; }
+  .photo-upload .upload-btn {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    background: #0f1a33; border: 1px dashed #2a2a4a; border-radius: 6px;
+    color: #888; font-size: 13px; cursor: pointer; transition: all .2s; width: 100%;
+  }
+  .photo-upload .upload-btn:hover { border-color: #e8c84a; color: #e8c84a; }
+  .photo-upload .upload-btn.has-photo { border-style: solid; border-color: #3a5a3a; color: #6a6; }
+
+  .photo-adjust { display: none; margin-top: 6px; padding: 8px 10px; background: #0f1a33; border: 1px solid #2a2a4a; border-radius: 6px; }
+  .photo-adjust.visible { display: block; }
+  .photo-adjust label { font-size: 11px; color: #777; margin-bottom: 2px; display: block; text-transform: uppercase; letter-spacing: 1px; }
+  .range-row { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .range-row label { flex-shrink: 0; width: 50px; }
+  .range-row input[type="range"] { flex: 1; accent-color: #e8c84a; cursor: pointer; }
+  .range-row .range-val { width: 40px; text-align: right; font-size: 11px; color: #888; }
+
+  .color-row { display: flex; align-items: center; gap: 8px; }
+  .color-row input[type="color"] { width: 36px; height: 36px; border: none; border-radius: 6px; cursor: pointer; background: none; padding: 0; }
+  .color-row span { font-size: 13px; color: #888; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 24px; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; border: none; transition: all .2s; width: 100%; }
+  .btn-primary { background: #e8c84a; color: #111; }
+  .btn-primary:hover { background: #f0d65e; transform: translateY(-1px); }
+  .btn-secondary { background: #2a2a4a; color: #ccc; margin-top: 8px; }
+  .btn-secondary:hover { background: #3a3a5a; }
+
+  .preview-wrap { display: flex; flex-direction: column; align-items: center; }
+  .preview-label { font-size: 12px; color: #666; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 2px; }
+  .preview-container { border-radius: 8px; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); transform-origin: top left; }
+
+  .template-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .template-tab { padding: 8px 16px; border-radius: 6px; font-size: 13px; cursor: pointer; border: 1px solid #2a2a4a; background: transparent; color: #888; transition: all .2s; }
+  .template-tab.active { background: #e8c84a; color: #111; border-color: #e8c84a; font-weight: 600; }
+  .template-tab:hover:not(.active) { border-color: #e8c84a; color: #e8c84a; }
+
+  /* ── THE THUMBNAIL (1280x720) ── */
+  .thumbnail {
+    position: relative; width: 1280px; height: 720px; background: #0a0a0a;
+    font-family: 'Bebas Neue', sans-serif; overflow: hidden;
+  }
+  .panel { position: absolute; top: 0; width: 340px; height: 720px; background: #111; }
+  .panel.left { left: 0; }
+  .panel.right { right: 0; }
+
+  /* Full-height photo box (used for guest on left, or single host) */
+  .photo-box {
+    position: absolute; width: 300px; background: #1a1a1a; border: 2px solid #2a2a2a; border-radius: 12px;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+  }
+  .photo-box.full { top: 32px; height: 460px; }
+  .photo-box.left { left: 20px; }
+  .photo-box.right { right: 20px; }
+  /* Half-height photo boxes (Lucas + Malakai stacked on right in guest mode) */
+  .photo-box.top-half { top: 20px; height: 218px; }
+  .photo-box.bottom-half { top: 250px; height: 218px; }
+  .photo-box img {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: center top;
+  }
+  .photo-box .empty-photo { color: #333; font-size: 14px; font-family: Arial, sans-serif; text-transform: uppercase; letter-spacing: 2px; text-align: center; z-index: 1; }
+  .photo-box .empty-photo .icon { font-size: 32px; margin-bottom: 6px; display: block; }
+
+  /* Name bars */
+  .name-bar {
+    position: absolute; width: 300px; height: 52px;
+    background: #1a1a1a; border: 2px solid #2a2a2a; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 36px; color: #fff; letter-spacing: 2px;
+  }
+  .name-bar.left { left: 20px; top: 512px; }
+  .name-bar.right { right: 20px; top: 512px; }
+  /* Stacked name bars for split right panel */
+  .name-bar.right-top { right: 20px; top: 480px; height: 36px; font-size: 24px; }
+  .name-bar.right-bottom { right: 20px; top: 512px; height: 36px; font-size: 24px; }
+
+  /* Title bars */
+  .title-bar {
+    position: absolute; width: 300px; height: 38px;
+    background: #141414; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; color: #666; font-family: Arial, sans-serif; letter-spacing: 1px;
+  }
+  .title-bar.left { left: 20px; top: 574px; }
+  .title-bar.right { right: 20px; top: 574px; }
+  /* Shared title bar for split panel */
+  .title-bar.right-shared { right: 20px; top: 558px; }
+
+  /* Center */
+  .show-name { position: absolute; top: 46px; left: 340px; width: 600px; text-align: center; font-size: 20px; color: #fff; letter-spacing: 6px; }
+  .center-divider { position: absolute; top: 86px; left: 555px; width: 170px; height: 1px; background: rgba(255,255,255,0.2); }
+
+  .hook-line { position: absolute; left: 340px; width: 600px; text-align: center; font-size: 90px; color: #fff; line-height: 1; letter-spacing: 2px; white-space: nowrap; }
+  .hook-line.line1 { top: 200px; color: #ffffff; }
+  .hook-line.line2 { top: 295px; color: #ffffff; }
+  .hook-line.accent { top: 390px; }
+
+  .episode-pill {
+    position: absolute; top: 510px; left: 50%; transform: translateX(-50%);
+    padding: 0 24px; height: 40px; min-width: 260px;
+    background: #1a1a1a; border-radius: 20px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #555; font-family: Arial, sans-serif; letter-spacing: 3px; white-space: nowrap;
+  }
+
+  /* Alex inset card */
+  .alex-card {
+    position: absolute; top: 572px; left: 530px; width: 220px; height: 118px;
+    background: #161616; border: 1px solid #2a2a2a; border-radius: 10px;
+  }
+  .alex-photo-slot {
+    position: absolute; top: 578px; left: 538px; width: 104px; height: 104px;
+    background: #1a1a1a; border-radius: 8px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .alex-photo-slot img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+  .alex-photo-slot .empty-photo { font-size: 10px; color: #333; font-family: Arial; text-transform: uppercase; z-index: 1; }
+  .alex-name { position: absolute; top: 597px; left: 652px; font-size: 32px; color: #fff; letter-spacing: 2px; }
+  .alex-role { position: absolute; top: 632px; left: 652px; font-size: 14px; color: #555; font-family: Arial, sans-serif; }
+
+  @media (max-width: 1400px) { .preview-container { transform: scale(0.55); margin-bottom: -324px; } }
+  @media (min-width: 1401px) { .preview-container { transform: scale(0.7); margin-bottom: -216px; } }
+</style>
+</head>
+<body>
+
+<h1>IOC PODCAST — THUMBNAIL GENERATOR</h1>
+<p class="subtitle">Edit the fields below, then download your thumbnail as a JPG.</p>
+
+<div class="template-tabs">
+  <button class="template-tab" onclick="setTemplate('guest', this)">Guest Episode</button>
+  <button class="template-tab active" onclick="setTemplate('threehost', this)">Three-Host</button>
+</div>
+
+<div class="app">
+  <div class="controls">
+    <h2>Hook Text</h2>
+    <div class="field">
+      <label>Line 1 (white)</label>
+      <input type="text" id="hook1" value="WHY YOUR" oninput="updatePreview()" placeholder="WHY YOUR">
+    </div>
+    <div class="field">
+      <label>Line 2 (white)</label>
+      <input type="text" id="hook2" value="DEGREE IS" oninput="updatePreview()" placeholder="DEGREE IS">
+    </div>
+    <div class="field">
+      <label>Accent Line (gold)</label>
+      <input type="text" id="hookAccent" value="OPTIONAL" oninput="updatePreview()" placeholder="OPTIONAL">
+    </div>
+    <div class="field">
+      <label>Accent Color (Gold)</label>
+      <div class="color-row">
+        <input type="color" id="accentColor" value="#e8c84a" oninput="updatePreview()">
+        <span id="accentHex">#e8c84a</span>
+      </div>
+    </div>
+
+    <hr class="separator">
+    <h2>Episode Info</h2>
+    <div class="field-row">
+      <div class="field">
+        <label>Episode #</label>
+        <input type="text" id="epNum" value="01" oninput="updatePreview()" placeholder="01">
+      </div>
+      <div class="field">
+        <label>Podcast Name</label>
+        <input type="text" id="podName" value="IOC PODCAST" oninput="updatePreview()" placeholder="IOC PODCAST">
+      </div>
+    </div>
+
+    <!-- Guest fields (only in guest mode) -->
+    <div id="guestSection">
+      <hr class="separator">
+      <h2 id="guestLabel">Guest</h2>
+      <div class="field" id="guestNameField">
+        <label>Guest Name</label>
+        <input type="text" id="guestName" value="GUEST NAME" oninput="updatePreview()" placeholder="e.g. GARY VEE">
+      </div>
+      <div class="field" id="guestTitleField">
+        <label>Guest Title / Background</label>
+        <input type="text" id="guestTitle" value="Guest title / background" oninput="updatePreview()" placeholder="e.g. Entrepreneur & Investor">
+      </div>
+      <div class="photo-upload" id="guestPhotoField">
+        <label class="upload-btn" id="guestPhotoBtn" for="guestPhotoInput">Upload Guest Photo</label>
+        <input type="file" id="guestPhotoInput" accept="image/*" onchange="handlePhoto(this, 'guest')">
+      </div>
+      <div class="photo-adjust" id="guestPhotoAdjust">
+        <div class="range-row"><label>Zoom</label><input type="range" min="100" max="300" value="100" id="guestZoom" oninput="adjustPhoto('guest')"><span class="range-val" id="guestZoomVal">100%</span></div>
+        <div class="range-row"><label>Horiz</label><input type="range" min="0" max="100" value="50" id="guestPosX" oninput="adjustPhoto('guest')"><span class="range-val" id="guestPosXVal">50%</span></div>
+        <div class="range-row"><label>Vert</label><input type="range" min="0" max="100" value="20" id="guestPosY" oninput="adjustPhoto('guest')"><span class="range-val" id="guestPosYVal">20%</span></div>
+      </div>
+    </div>
+
+    <!-- Lucas -->
+    <hr class="separator">
+    <h2>Lucas</h2>
+    <div class="photo-upload">
+      <label class="upload-btn" id="lucasPhotoBtn" for="lucasPhotoInput">Upload Lucas Photo</label>
+      <input type="file" id="lucasPhotoInput" accept="image/*" onchange="handlePhoto(this, 'lucas')">
+    </div>
+    <div class="photo-adjust" id="lucasPhotoAdjust">
+      <div class="range-row"><label>Zoom</label><input type="range" min="100" max="300" value="100" id="lucasZoom" oninput="adjustPhoto('lucas')"><span class="range-val" id="lucasZoomVal">100%</span></div>
+      <div class="range-row"><label>Horiz</label><input type="range" min="0" max="100" value="50" id="lucasPosX" oninput="adjustPhoto('lucas')"><span class="range-val" id="lucasPosXVal">50%</span></div>
+      <div class="range-row"><label>Vert</label><input type="range" min="0" max="100" value="20" id="lucasPosY" oninput="adjustPhoto('lucas')"><span class="range-val" id="lucasPosYVal">20%</span></div>
+    </div>
+
+    <!-- Malakai -->
+    <hr class="separator">
+    <h2>Malakai</h2>
+    <div class="photo-upload">
+      <label class="upload-btn" id="malakaiPhotoBtn" for="malakaiPhotoInput">Upload Malakai Photo</label>
+      <input type="file" id="malakaiPhotoInput" accept="image/*" onchange="handlePhoto(this, 'malakai')">
+    </div>
+    <div class="photo-adjust" id="malakaiPhotoAdjust">
+      <div class="range-row"><label>Zoom</label><input type="range" min="100" max="300" value="100" id="malakaiZoom" oninput="adjustPhoto('malakai')"><span class="range-val" id="malakaiZoomVal">100%</span></div>
+      <div class="range-row"><label>Horiz</label><input type="range" min="0" max="100" value="50" id="malakaiPosX" oninput="adjustPhoto('malakai')"><span class="range-val" id="malakaiPosXVal">50%</span></div>
+      <div class="range-row"><label>Vert</label><input type="range" min="0" max="100" value="20" id="malakaiPosY" oninput="adjustPhoto('malakai')"><span class="range-val" id="malakaiPosYVal">20%</span></div>
+    </div>
+
+    <!-- Alex -->
+    <hr class="separator">
+    <h2>Alex (Bottom Card)</h2>
+    <div class="photo-upload">
+      <label class="upload-btn" id="alexPhotoBtn" for="alexPhotoInput">Upload Alex Photo</label>
+      <input type="file" id="alexPhotoInput" accept="image/*" onchange="handlePhoto(this, 'alex')">
+    </div>
+    <div class="photo-adjust" id="alexPhotoAdjust">
+      <div class="range-row"><label>Zoom</label><input type="range" min="100" max="300" value="100" id="alexZoom" oninput="adjustPhoto('alex')"><span class="range-val" id="alexZoomVal">100%</span></div>
+      <div class="range-row"><label>Horiz</label><input type="range" min="0" max="100" value="50" id="alexPosX" oninput="adjustPhoto('alex')"><span class="range-val" id="alexPosXVal">50%</span></div>
+      <div class="range-row"><label>Vert</label><input type="range" min="0" max="100" value="20" id="alexPosY" oninput="adjustPhoto('alex')"><span class="range-val" id="alexPosYVal">20%</span></div>
+    </div>
+
+    <hr class="separator">
+    <button class="btn btn-primary" onclick="downloadThumbnail()">Download as JPG</button>
+    <button class="btn btn-secondary" onclick="downloadPNG()">Download as PNG</button>
+  </div>
+
+  <!-- ── Preview ── -->
+  <div class="preview-wrap">
+    <div class="preview-label">Live Preview</div>
+    <div class="preview-container">
+      <div class="thumbnail" id="thumbnail">
+        <!-- Left Panel -->
+        <div class="panel left"></div>
+        <div class="photo-box full left" id="leftPhotoBox">
+          <div class="empty-photo" id="leftPhotoEmpty"><span class="icon">&#128100;</span>Guest Photo</div>
+          <img id="leftPhotoImg" style="display:none;">
+        </div>
+        <div class="name-bar left" id="leftName">GUEST NAME</div>
+        <div class="title-bar left" id="leftTitle">Guest title / background</div>
+
+        <!-- Right Panel -->
+        <div class="panel right"></div>
+        <!-- Single host mode (three-host template) -->
+        <div class="photo-box full right" id="rightPhotoBox" style="display:none;">
+          <div class="empty-photo" id="rightPhotoEmpty"><span class="icon">&#128100;</span>Host Photo</div>
+          <img id="rightPhotoImg" style="display:none;">
+        </div>
+        <div class="name-bar right" id="rightName" style="display:none;">LUCAS</div>
+        <div class="title-bar right" id="rightTitle" style="display:none;">Instead of College Podcast</div>
+
+        <!-- Split host mode (guest episode: Lucas top + Malakai bottom) -->
+        <div class="photo-box top-half right" id="lucasPhotoBox">
+          <div class="empty-photo" id="lucasPhotoEmpty"><span class="icon">&#128100;</span>Lucas</div>
+          <img id="lucasPhotoImg" style="display:none;">
+        </div>
+        <div class="name-bar right-top" id="lucasNameBar">LUCAS</div>
+        <div class="photo-box bottom-half right" id="malakaiPhotoBox">
+          <div class="empty-photo" id="malakaiPhotoEmpty"><span class="icon">&#128100;</span>Malakai</div>
+          <img id="malakaiPhotoImg" style="display:none;">
+        </div>
+        <div class="name-bar right-bottom" id="malakaiNameBar">MALAKAI</div>
+        <div class="title-bar right-shared" id="rightTitleShared">Instead of College Podcast</div>
+
+        <!-- Center -->
+        <div class="show-name">INSTEAD OF COLLEGE</div>
+        <div class="center-divider"></div>
+        <div class="hook-line line1" id="hookLine1">WHY YOUR</div>
+        <div class="hook-line line2" id="hookLine2">DEGREE IS</div>
+        <div class="hook-line accent" id="hookLineAccent">OPTIONAL</div>
+        <div class="episode-pill" id="episodePill">EP. 01 — IOC PODCAST</div>
+
+        <!-- Alex card -->
+        <div class="alex-card" id="alexCard"></div>
+        <div class="alex-photo-slot" id="alexPhotoSlot">
+          <img id="alexPhotoImg" style="display:none;">
+          <div class="empty-photo" id="alexPhotoEmpty">ALEX</div>
+        </div>
+        <div class="alex-name" id="alexName">ALEX</div>
+        <div class="alex-role" id="alexRole">Co-host</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentTemplate = 'threehost';
+const photos = { guest: null, lucas: null, malakai: null, alex: null };
+
+function getImgElement(who) {
+  if (who === 'guest') return document.getElementById('leftPhotoImg');
+  if (who === 'lucas') {
+    if (currentTemplate === 'guest') return document.getElementById('lucasPhotoImg');
+    return document.getElementById('leftPhotoImg');
+  }
+  if (who === 'malakai') {
+    if (currentTemplate === 'guest') return document.getElementById('malakaiPhotoImg');
+    return document.getElementById('rightPhotoImg');
+  }
+  if (who === 'alex') return document.getElementById('alexPhotoImg');
+  return null;
+}
+
+function setTemplate(type, btn) {
+  currentTemplate = type;
+  var tabs = document.querySelectorAll('.template-tab');
+  tabs.forEach(function(t) { t.classList.remove('active'); });
+  // Use the clicked button when available; on the init / programmatic
+  // call (no button passed) match the tab by its template type. This
+  // avoids relying on the global `event`, which is undefined when
+  // setTemplate is called outside an event handler (e.g. on load) and
+  // would otherwise throw and break the initial render.
+  if (btn && btn.classList) {
+    btn.classList.add('active');
+  } else {
+    tabs.forEach(function(t) {
+      if ((t.getAttribute('onclick') || '').indexOf("'" + type + "'") !== -1) t.classList.add('active');
+    });
+  }
+
+  var guestSection = document.getElementById('guestSection');
+
+  if (type === 'guest') {
+    guestSection.style.display = '';
+    // Show split right panel (Lucas + Malakai stacked)
+    document.getElementById('lucasPhotoBox').style.display = '';
+    document.getElementById('lucasNameBar').style.display = '';
+    document.getElementById('malakaiPhotoBox').style.display = '';
+    document.getElementById('malakaiNameBar').style.display = '';
+    document.getElementById('rightTitleShared').style.display = '';
+    // Hide single right panel
+    document.getElementById('rightPhotoBox').style.display = 'none';
+    document.getElementById('rightName').style.display = 'none';
+    document.getElementById('rightTitle').style.display = 'none';
+  } else {
+    guestSection.style.display = 'none';
+    // Hide split right panel
+    document.getElementById('lucasPhotoBox').style.display = 'none';
+    document.getElementById('lucasNameBar').style.display = 'none';
+    document.getElementById('malakaiPhotoBox').style.display = 'none';
+    document.getElementById('malakaiNameBar').style.display = 'none';
+    document.getElementById('rightTitleShared').style.display = 'none';
+    // Show single right panel for Malakai
+    document.getElementById('rightPhotoBox').style.display = '';
+    document.getElementById('rightName').style.display = '';
+    document.getElementById('rightTitle').style.display = '';
+  }
+  updatePreview();
+}
+
+function updatePreview() {
+  var hook1 = document.getElementById('hook1').value;
+  var hook2 = document.getElementById('hook2').value;
+  var hookAccent = document.getElementById('hookAccent').value;
+  var accentColor = document.getElementById('accentColor').value;
+  var epNum = document.getElementById('epNum').value;
+  var podName = document.getElementById('podName').value;
+
+  document.getElementById('accentHex').textContent = accentColor;
+  document.getElementById('hookLine1').textContent = hook1;
+  document.getElementById('hookLine2').textContent = hook2;
+  document.getElementById('hookLineAccent').textContent = hookAccent;
+  document.getElementById('hookLineAccent').style.color = accentColor;
+  document.getElementById('episodePill').textContent = 'EP. ' + epNum + ' \u2014 ' + podName;
+
+  if (currentTemplate === 'guest') {
+    var guestName = document.getElementById('guestName').value;
+    var guestTitle = document.getElementById('guestTitle').value;
+    document.getElementById('leftName').textContent = guestName;
+    document.getElementById('leftTitle').textContent = guestTitle;
+    document.getElementById('leftPhotoEmpty').innerHTML = '<span class="icon">&#128100;</span>Guest Photo';
+    // Left panel uses full photo box
+    document.getElementById('leftPhotoBox').classList.add('full');
+  } else {
+    // Three-host: Lucas on left, Malakai on right
+    document.getElementById('leftName').textContent = 'LUCAS';
+    document.getElementById('leftTitle').textContent = 'Instead of College Podcast';
+    document.getElementById('leftPhotoEmpty').innerHTML = '<span class="icon">&#128100;</span>Lucas';
+    document.getElementById('rightName').textContent = 'MALAKAI';
+    document.getElementById('rightTitle').textContent = 'Instead of College Podcast';
+    document.getElementById('rightPhotoEmpty').innerHTML = '<span class="icon">&#128100;</span>Malakai';
+  }
+
+  autoSizeHook('hookLine1', hook1);
+  autoSizeHook('hookLine2', hook2);
+  autoSizeHook('hookLineAccent', hookAccent);
+}
+
+function autoSizeHook(elementId, text) {
+  var el = document.getElementById(elementId);
+  el.style.fontSize = '90px';
+  requestAnimationFrame(function() {
+    if (el.scrollWidth > 600) {
+      var ratio = 600 / el.scrollWidth;
+      var newSize = Math.floor(90 * ratio);
+      el.style.fontSize = Math.max(newSize, 40) + 'px';
+    }
+  });
+}
+
+function handlePhoto(input, who) {
+  if (!input.files || !input.files[0]) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    photos[who] = e.target.result;
+
+    var btn = document.getElementById(who + 'PhotoBtn');
+    if (btn) { btn.textContent = 'Photo loaded \u2014 click to change'; btn.classList.add('has-photo'); }
+
+    var adjustPanel = document.getElementById(who + 'PhotoAdjust');
+    if (adjustPanel) adjustPanel.classList.add('visible');
+
+    var img, emptyId;
+    if (who === 'guest') {
+      img = document.getElementById('leftPhotoImg');
+      emptyId = 'leftPhotoEmpty';
+    } else if (who === 'lucas') {
+      if (currentTemplate === 'guest') {
+        img = document.getElementById('lucasPhotoImg');
+        emptyId = 'lucasPhotoEmpty';
+      } else {
+        img = document.getElementById('leftPhotoImg');
+        emptyId = 'leftPhotoEmpty';
+      }
+    } else if (who === 'malakai') {
+      if (currentTemplate === 'guest') {
+        img = document.getElementById('malakaiPhotoImg');
+        emptyId = 'malakaiPhotoEmpty';
+      } else {
+        img = document.getElementById('rightPhotoImg');
+        emptyId = 'rightPhotoEmpty';
+      }
+    } else if (who === 'alex') {
+      img = document.getElementById('alexPhotoImg');
+      emptyId = 'alexPhotoEmpty';
+    }
+
+    if (img) {
+      img.src = e.target.result;
+      img.style.display = 'block';
+      document.getElementById(emptyId).style.display = 'none';
+      adjustPhoto(who);
+    }
+  };
+  reader.readAsDataURL(input.files[0]);
+}
+
+function adjustPhoto(who) {
+  var zoom = document.getElementById(who + 'Zoom');
+  var posX = document.getElementById(who + 'PosX');
+  var posY = document.getElementById(who + 'PosY');
+  if (!zoom || !posX || !posY) return;
+
+  var zoomVal = parseInt(zoom.value);
+  var posXVal = parseInt(posX.value);
+  var posYVal = parseInt(posY.value);
+
+  document.getElementById(who + 'ZoomVal').textContent = zoomVal + '%';
+  document.getElementById(who + 'PosXVal').textContent = posXVal + '%';
+  document.getElementById(who + 'PosYVal').textContent = posYVal + '%';
+
+  var img = getImgElement(who);
+  if (!img || img.style.display === 'none') return;
+
+  if (zoomVal <= 100) {
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.left = '0';
+    img.style.top = '0';
+    img.style.objectFit = 'cover';
+    img.style.objectPosition = posXVal + '% ' + posYVal + '%';
+  } else {
+    img.style.width = zoomVal + '%';
+    img.style.height = zoomVal + '%';
+    img.style.objectFit = 'cover';
+    var excessX = (zoomVal - 100);
+    var excessY = (zoomVal - 100);
+    img.style.left = -(excessX * posXVal / 100) + '%';
+    img.style.top = -(excessY * posYVal / 100) + '%';
+  }
+}
+
+function downloadThumbnail() {
+  html2canvas(document.getElementById('thumbnail'), { scale: 1, useCORS: true, backgroundColor: '#0a0a0a', width: 1280, height: 720 }).then(function(canvas) {
+    var link = document.createElement('a');
+    link.download = 'IOC_EP' + document.getElementById('epNum').value + '_Thumbnail.jpg';
+    link.href = canvas.toDataURL('image/jpeg', 0.95);
+    link.click();
+  });
+}
+
+function downloadPNG() {
+  html2canvas(document.getElementById('thumbnail'), { scale: 1, useCORS: true, backgroundColor: '#0a0a0a', width: 1280, height: 720 }).then(function(canvas) {
+    var link = document.createElement('a');
+    link.download = 'IOC_EP' + document.getElementById('epNum').value + '_Thumbnail.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+}
+
+// Init
+setTemplate('threehost');
+</script>
+</body>
+</html>
